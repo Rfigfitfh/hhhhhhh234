@@ -1,0 +1,339 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: #06070a;
+    color: #eae6df;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: none;
+  }
+}
+
+.font-display {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Victorian survival-horror atmospheric film grain & vignette (no external URLs, no blur over WebGL) */
+.horror-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  opacity: 0.055;
+  pointer-events: none;
+}
+
+.horror-vignette {
+  background:
+    radial-gradient(ellipse 68% 62% at 28% 48%, rgba(196, 134, 62, 0.085) 0%, transparent 62%),
+    radial-gradient(ellipse 56% 52% at 86% 24%, rgba(118, 152, 212, 0.1) 0%, transparent 60%),
+    radial-gradient(ellipse at center, transparent 34%, rgba(2, 3, 6, 0.72) 78%, rgba(1, 2, 4, 0.94) 100%);
+  pointer-events: none;
+}
+
+.horror-title-glow {
+  text-shadow:
+    0 2px 14px rgba(0, 0, 0, 0.92),
+    0 0 28px rgba(182, 72, 44, 0.28),
+    0 1px 0 rgba(235, 206, 158, 0.2);
+}
+
+/* Weathered dark iron & stained wood beveled buttons */
+.horror-plate {
+  background: linear-gradient(180deg, rgba(22, 18, 16, 0.92) 0%, rgba(11, 10, 11, 0.95) 100%);
+  border: 1px solid rgba(158, 128, 86, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 178, 0.1),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.horror-btn-primary {
+  background: linear-gradient(180deg, #7c1f1c 0%, #561312 52%, #3f0e0e 100%);
+  border: 1px solid rgba(204, 116, 86, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 198, 168, 0.28),
+    inset 0 -2px 0 rgba(24, 4, 4, 0.78),
+    0 8px 24px rgba(0, 0, 0, 0.65),
+    0 0 18px rgba(145, 30, 26, 0.3);
+  color: #f7efe2;
+  transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
+}
+
+.horror-btn-primary:hover {
+  filter: brightness(1.12);
+  border-color: rgba(234, 158, 118, 0.78);
+}
+
+.horror-btn-primary:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.horror-btn-secondary {
+  background: linear-gradient(180deg, rgba(31, 27, 25, 0.92) 0%, rgba(16, 14, 15, 0.95) 100%);
+  border: 1px solid rgba(164, 138, 102, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(235, 212, 176, 0.12),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.65),
+    0 4px 14px rgba(0, 0, 0, 0.5);
+  color: #dfd6c7;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.horror-btn-secondary:hover {
+  background: linear-gradient(180deg, rgba(44, 37, 33, 0.96) 0%, rgba(22, 19, 20, 0.98) 100%);
+  border-color: rgba(208, 172, 118, 0.56);
+  color: #f8f1e5;
+}
+
+/* Reserved bottom safe-area slot so bottom Unity Banner Ad never collides with interactive buttons */
+.banner-safe-slot {
+  width: 100%;
+  min-height: clamp(50px, 10vh, 66px);
+  padding-bottom: env(safe-area-inset-bottom);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.title-screen-shell {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  padding-top: max(clamp(10px, 2.2vh, 26px), env(safe-area-inset-top));
+  padding-bottom: 0;
+  padding-left: max(clamp(14px, 3.8vw, 48px), env(safe-area-inset-left));
+  padding-right: max(clamp(14px, 3.8vw, 48px), env(safe-area-inset-right));
+}
+
+.title-main-content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 44rem;
+}
+
+.title-heading {
+  font-size: clamp(1.5rem, 5.8vh, 3.45rem);
+  line-height: 1.04;
+}
+
+.title-desc {
+  font-size: clamp(0.75rem, 2.2vh, 0.94rem);
+  line-height: 1.45;
+}
+
+.title-crest {
+  width: 2.9rem;
+  height: 2.9rem;
+  margin-bottom: 0.75rem;
+}
+
+@media (max-height: 520px) {
+  .title-screen-shell {
+    padding-top: max(8px, env(safe-area-inset-top));
+    gap: 4px;
+  }
+
+  .title-main-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 22.5rem);
+    align-items: end;
+    gap: clamp(12px, 2.8vw, 32px);
+    max-width: 100%;
+    margin-top: auto;
+    margin-bottom: 0.15rem;
+  }
+
+  .title-crest {
+    width: 1.55rem;
+    height: 1.55rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .title-heading {
+    font-size: clamp(1.32rem, 6.4vh, 2.15rem);
+    line-height: 1.04;
+    margin-bottom: 0.28rem;
+  }
+
+  .title-desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: clamp(0.7rem, 2.4vh, 0.82rem);
+    line-height: 1.28;
+    margin-bottom: 0;
+  }
+
+  .title-actions-panel {
+    width: 100%;
+    max-width: 22.5rem;
+    justify-self: end;
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+  }
+
+  .title-difficulty-bar {
+    margin-bottom: 0;
+    align-self: flex-end;
+  }
+
+  .title-buttons-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.32rem;
+  }
+
+  .title-play-btn {
+    flex: 1 0 100%;
+    padding-top: 0.44rem;
+    padding-bottom: 0.44rem;
+    white-space: nowrap;
+  }
+
+  .title-secondary-btn {
+    flex: 1 0 auto;
+    gap: 0.28rem;
+    padding: 0.38rem 0.5rem;
+    font-size: 0.68rem;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+
+  .title-secondary-btn svg {
+    width: 0.78rem;
+    height: 0.78rem;
+  }
+
+  .title-controls-footer {
+    padding-top: 0.28rem;
+    padding-bottom: 0.2rem;
+    font-size: 0.64rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .banner-safe-slot {
+    min-height: 50px;
+  }
+}
+
+/* Mobile Survival-Horror Dark Glass Touch Controls (zero backdrop-blur over WebGL) */
+.touch-glass-pad {
+  background: radial-gradient(
+    circle at 38% 30%,
+    rgba(28, 26, 24, 0.72) 0%,
+    rgba(11, 12, 15, 0.78) 65%,
+    rgba(6, 7, 9, 0.86) 100%
+  );
+  border: 1px solid rgba(214, 198, 174, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 232, 210, 0.16),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.58),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.touch-glass-knob {
+  background: radial-gradient(
+    circle at 35% 32%,
+    rgba(226, 214, 196, 0.58) 0%,
+    rgba(148, 134, 114, 0.44) 68%,
+    rgba(72, 62, 52, 0.58) 100%
+  );
+  border: 1px solid rgba(244, 233, 212, 0.46);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 236, 0.35),
+    0 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+.touch-glass-btn {
+  background: linear-gradient(
+    180deg,
+    rgba(24, 22, 21, 0.82) 0%,
+    rgba(11, 11, 14, 0.88) 100%
+  );
+  border: 1px solid rgba(214, 198, 174, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 232, 210, 0.16),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.65),
+    0 5px 14px rgba(0, 0, 0, 0.52);
+  color: #ede5d8;
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), border-color 110ms ease,
+    box-shadow 110ms ease, background 110ms ease;
+}
+
+.touch-glass-btn:active,
+.touch-glass-btn[data-pressed='true'] {
+  transform: translate(-50%, -50%) scale(0.93) !important;
+  background: linear-gradient(180deg, rgba(138, 34, 30, 0.92) 0%, rgba(84, 18, 17, 0.95) 100%);
+  border-color: rgba(232, 112, 98, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 206, 192, 0.3),
+    0 0 18px rgba(202, 54, 48, 0.58),
+    0 4px 12px rgba(0, 0, 0, 0.6);
+  color: #fff5ec;
+}
+
+.touch-glass-btn-active {
+  background: linear-gradient(180deg, rgba(132, 32, 28, 0.88) 0%, rgba(76, 16, 16, 0.92) 100%);
+  border-color: rgba(226, 108, 92, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 206, 192, 0.28),
+    0 0 14px rgba(186, 46, 42, 0.45),
+    0 5px 14px rgba(0, 0, 0, 0.55);
+  color: #fff3e8;
+}
+
+.touch-glass-btn-use {
+  background: linear-gradient(180deg, rgba(112, 28, 25, 0.88) 0%, rgba(62, 14, 14, 0.92) 100%);
+  border-color: rgba(218, 122, 96, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 212, 186, 0.24),
+    inset 0 -2px 0 rgba(20, 4, 4, 0.75),
+    0 0 16px rgba(145, 32, 28, 0.32),
+    0 6px 16px rgba(0, 0, 0, 0.58);
+  color: #fdf4e8;
+}
+
+.touch-safe-container {
+  position: fixed;
+  inset: 0;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.touch-editor-grid {
+  background-image:
+    linear-gradient(to right, rgba(201, 163, 102, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(201, 163, 102, 0.08) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .touch-glass-btn {
+    transition: none;
+  }
+}
+

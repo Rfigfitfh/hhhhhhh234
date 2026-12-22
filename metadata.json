@@ -1,0 +1,6 @@
+{
+  "name": "The Hollow House",
+  "description": "A first-person 3D survival horror escape game set inside a two-story haunted house with procedural spatial audio and adaptive stalker AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
