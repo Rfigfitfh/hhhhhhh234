@@ -2210,25 +2210,37 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
   assert.equal(webCalls.length, 0, 'Web preview must never invoke native UnityAds plugin');
   assert.ok(logs.length >= 4, 'Web preview should log safe no-op messages');
 
-  // 2. Native flow: pauses & restores audio even when fullscreen ad throws, and tolerates offline failure
+  // 2. Native flow: deduplicates banner calls, shares in-flight loads, logs native errors, pauses/restores audio, and tolerates offline failure
   const events: string[] = [];
+  const nativeLogs: string[] = [];
   let failNextRewarded = true;
+  let failNextInterstitialLoad = true;
+  let bannerNativeCalls = 0;
+  let interLoadCalls = 0;
   const nativeAds = new UnityAdsController({
     isNativePlatform: () => true,
-    logger: () => {},
+    retryDelayMs: 0,
+    showWaitTimeoutMs: 500,
+    logger: (msg) => nativeLogs.push(msg),
     plugin: {
       async initialize(opts) {
         events.push(`init:${opts.gameId}:${opts.testMode}`);
         return { initialized: true };
       },
       async showBanner(opts) {
+        bannerNativeCalls++;
         events.push(`banner:show:${opts.placementId}`);
       },
       async hideBanner() {
         events.push('banner:hide');
       },
       async loadInterstitial(opts) {
+        interLoadCalls++;
         events.push(`inter:load:${opts.placementId}`);
+        if (failNextInterstitialLoad) {
+          failNextInterstitialLoad = false;
+          return { loaded: false, errorCode: 'NO_FILL', error: 'No ad available' };
+        }
         return { loaded: true };
       },
       async showInterstitial(opts) {
@@ -2250,11 +2262,16 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
     },
   });
 
+  // Simulate loading -> title calling showBanner concurrently and back-to-back
+  await Promise.all([nativeAds.showBanner(), nativeAds.showBanner()]);
   await nativeAds.showBanner();
+  assert.equal(bannerNativeCalls, 1, 'Duplicate showBanner calls must not destroy/reload banner mid-flight');
   assert.ok(events.includes('init:800541801:false'));
   assert.ok(events.includes('banner:show:BP_Banner_Android'));
   await nativeAds.hideBanner();
   assert.ok(events.includes('banner:hide'));
+  await nativeAds.showBanner();
+  assert.equal(bannerNativeCalls, 2, 'showBanner after hideBanner must show banner again');
 
   let pausedCount = 0;
   let restoredCount = 0;
@@ -2272,12 +2289,22 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
   assert.equal(pausedCount, 1);
   assert.equal(restoredCount, 1, 'Audio must restore even when rewarded ad rejects');
 
+  // Verify failed load error code & message are logged instead of silently dropped
+  assert.ok(
+    nativeLogs.some((line) => line.includes('NO_FILL') && line.includes('No ad available')),
+    'Native load error code/message must be logged'
+  );
+
+  const prevInterLoads = interLoadCalls;
+  await Promise.all([nativeAds.loadInterstitial(), nativeAds.loadInterstitial()]);
+  assert.equal(interLoadCalls - prevInterLoads, 1, 'Concurrent loadInterstitial calls must share in-flight promise');
+
   const interRes = await nativeAds.showInterstitial(hooks);
   assert.equal(interRes.completed, true);
   assert.equal(pausedCount, 2);
   assert.equal(restoredCount, 2);
 
-  // 3. Capacitor setup script (scripts/setup-unity-ads.mjs) updates Gradle, writes UnityAdsPlugin.java, registers MainActivity idempotently
+  // 3. Capacitor setup script (scripts/setup-unity-ads.mjs) updates Gradle, writes UnityAdsPlugin.java, ProGuard, registers MainActivity idempotently
   const setupModule = await import('../../scripts/setup-unity-ads.mjs');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unity-ads-setup-'));
   try {
@@ -2295,7 +2322,14 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
     const firstRun = setupModule.setupUnityAds(tmpDir);
     assert.equal(firstRun.gradleUpdated, true);
     assert.equal(firstRun.activityUpdated, true);
+    assert.equal(firstRun.proguardUpdated, true);
     assert.ok(fs.readFileSync(gradlePath, 'utf8').includes("implementation 'com.unity3d.ads:unity-ads:4.22.0'"));
+
+    const proguardPath = path.join(appDir, 'proguard-rules.pro');
+    const proguardSrc = fs.readFileSync(proguardPath, 'utf8');
+    assert.ok(proguardSrc.includes('-keep class com.unity3d.services.** { *; }'));
+    assert.ok(proguardSrc.includes('-keep class com.unity3d.ads.** { *; }'));
+    assert.ok(proguardSrc.includes('-keep class com.sumitdal.undeadmanor.UnityAdsPlugin { *; }'));
 
     const pluginSrc = fs.readFileSync(firstRun.pluginPath, 'utf8');
     assert.ok(pluginSrc.includes('package com.sumitdal.undeadmanor;'));
@@ -2304,6 +2338,10 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
     assert.ok(pluginSrc.includes('UnityAds.initialize('));
     assert.ok(pluginSrc.includes('UnityAds.load('));
     assert.ok(pluginSrc.includes('UnityAds.show('));
+    assert.ok(pluginSrc.includes('android.R.id.content'));
+    assert.ok(pluginSrc.includes('bringToFront()'));
+    assert.ok(pluginSrc.includes('setTranslationZ(1000f)'));
+    assert.ok(pluginSrc.includes('handleOnResume()'));
 
     const activitySrc = fs.readFileSync(activityPath, 'utf8');
     assert.ok(activitySrc.includes('import com.sumitdal.undeadmanor.UnityAdsPlugin;'));
@@ -2313,12 +2351,13 @@ test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on f
     const secondRun = setupModule.setupUnityAds(tmpDir);
     assert.equal(secondRun.gradleUpdated, false);
     assert.equal(secondRun.activityUpdated, false);
+    assert.equal(secondRun.proguardUpdated, false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('AndroidManifest patching sets sensorLandscape + internet permissions idempotently, and OfflineOverlay wires live online/offline blocking', async () => {
+test('AndroidManifest patching sets sensorLandscape + internet + AD_ID permissions idempotently, and OfflineOverlay wires live online/offline blocking', async () => {
   const setupModule = await import('../../scripts/setup-unity-ads.mjs');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'manifest-patch-'));
   try {
@@ -2335,6 +2374,9 @@ test('AndroidManifest patching sets sensorLandscape + internet permissions idemp
     assert.ok(patched.includes('<uses-permission android:name="android.permission.INTERNET" />'));
     assert.ok(
       patched.includes('<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />')
+    );
+    assert.ok(
+      patched.includes('<uses-permission android:name="com.google.android.gms.permission.AD_ID" />')
     );
 
     // Idempotent second run
