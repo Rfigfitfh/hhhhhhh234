@@ -9,7 +9,6 @@ import {
   readBrowserDetectionEnv,
   shouldEnableTouchOnTouchStart,
 } from './inputDetection';
-import { unityAds } from './unityAds';
 import {
   buildHauntedHouse,
   ContainerObject,
@@ -252,12 +251,13 @@ export class HollowHouseEngine {
   private trauma = 0;
   private adrenalineTimer = 0;
   private caughtTimer = 0;
-  private adTransitionPending = false;
   private offlineBlocked = false;
   private clockTickTimer = 1.0;
   private dripTimer = 2.4;
   private statusMessage: string | null = null;
   private statusTimer = 0;
+  private hintBeacon: THREE.Group | null = null;
+  private hintBeaconTimer = 0;
   private currentPrompt: InteractPrompt | null = null;
   private currentTarget: THREE.Object3D | null = null;
 
@@ -648,6 +648,7 @@ export class HollowHouseEngine {
     this.startRoomUnlocked = false;
     this.startRoomSafeZoneActive = true;
     this.startRoomUnlockGraceTimer = 0;
+    this.clearHintBeacon();
     this.keypadOpen = false;
     this.keypadUnlocked = false;
     this.keypadCode = generateKeypadCode();
@@ -761,7 +762,6 @@ export class HollowHouseEngine {
   }
 
   public enterGameplayImmediate(): void {
-    void unityAds.hideBanner();
     this.disposeTitleShowcaseLights();
     this.audio.unlock();
     this.audio.setPaused(false);
@@ -779,56 +779,40 @@ export class HollowHouseEngine {
   }
 
   public startNewGame(): void {
-    if (this.adTransitionPending) return;
-    void unityAds.hideBanner();
-    const beginGameNow = () => {
-      this.adTransitionPending = false;
-      this.disposeTitleShowcaseLights();
-      this.audio.unlock();
-      this.audio.setPaused(false);
-      this.resetWorldState();
+    this.disposeTitleShowcaseLights();
+    this.audio.unlock();
+    this.audio.setPaused(false);
+    this.resetWorldState();
 
-      // Begin cinematic skippable Intro Cutscene waking up on Master Bedroom floorboards
-      this.phase = 'cutscene';
-      this.cutsceneTimer = 0;
-      this.cutsceneStage = 'waking';
-      this.cutsceneBlink = 1;
-      this.cutsceneSubtitle = 'Cold floorboards beneath you... heavy footsteps echo nearby.';
-      this.cutsceneDoorSlammed = false;
-      this.cutsceneBoltLocked = false;
-      this.cutsceneBreathPlayed = false;
-      document.body.dataset.state = 'cutscene';
+    // Begin cinematic skippable Intro Cutscene waking up on Master Bedroom floorboards
+    this.phase = 'cutscene';
+    this.cutsceneTimer = 0;
+    this.cutsceneStage = 'waking';
+    this.cutsceneBlink = 1;
+    this.cutsceneSubtitle = 'Cold floorboards beneath you... heavy footsteps echo nearby.';
+    this.cutsceneDoorSlammed = false;
+    this.cutsceneBoltLocked = false;
+    this.cutsceneBreathPlayed = false;
+    document.body.dataset.state = 'cutscene';
 
-      const masterDoor = this.house.doors.find((d) => d.def.id === 'door_master');
-      if (masterDoor) {
-        masterDoor.openRatio = 1;
-        masterDoor.targetOpen = 1;
-        masterDoor.pivot.rotation.y = (Math.PI / 2) * masterDoor.def.swingSign;
-      }
-
-      this.zombieRig.root.visible = true;
-      this.zombieRig.root.position.set(-5.2, UPPER_Y, 3.2);
-      this.zombieRig.root.rotation.set(0, Math.PI, 0);
-      this.zombieRig.playState('idle', true, 1.0);
-      this.zombieRig.update(0.016, false, false);
-
-      this.camera.position.set(-7.8, UPPER_Y + 0.34, 3.2);
-      this.camera.lookAt(-5.2, UPPER_Y + 1.25, 3.2);
-      this.updateDynamicRoomLights(performance.now() * 0.001, false);
-      this.renderer.render(this.scene, this.camera);
-      this.emitHud();
-    };
-
-    if (!unityAds.isNative()) {
-      void unityAds.showRewarded();
-      beginGameNow();
-      return;
+    const masterDoor = this.house.doors.find((d) => d.def.id === 'door_master');
+    if (masterDoor) {
+      masterDoor.openRatio = 1;
+      masterDoor.targetOpen = 1;
+      masterDoor.pivot.rotation.y = (Math.PI / 2) * masterDoor.def.swingSign;
     }
 
-    this.adTransitionPending = true;
-    void unityAds.showRewarded().finally(() => {
-      beginGameNow();
-    });
+    this.zombieRig.root.visible = true;
+    this.zombieRig.root.position.set(-5.2, UPPER_Y, 3.2);
+    this.zombieRig.root.rotation.set(0, Math.PI, 0);
+    this.zombieRig.playState('idle', true, 1.0);
+    this.zombieRig.update(0.016, false, false);
+
+    this.camera.position.set(-7.8, UPPER_Y + 0.34, 3.2);
+    this.camera.lookAt(-5.2, UPPER_Y + 1.25, 3.2);
+    this.updateDynamicRoomLights(performance.now() * 0.001, false);
+    this.renderer.render(this.scene, this.camera);
+    this.emitHud();
   }
 
   public skipCutscene(): void {
@@ -1034,7 +1018,6 @@ export class HollowHouseEngine {
   }
 
   public returnToTitle(): void {
-    if (this.adTransitionPending) return;
     this.bookOpen = false;
     this.clueNoteOpen = false;
     this.keypadOpen = false;
@@ -1042,27 +1025,122 @@ export class HollowHouseEngine {
     this.exitPointerLock();
     this.audio.stopAlertAudio();
     this.audio.setPaused(true);
+    this.clearHintBeacon();
 
-    const finalizeTitle = () => {
-      this.adTransitionPending = false;
-      this.titleShowcaseState = 'idle';
-      this.titleShowcaseTimer = 0;
-      this.phase = 'title';
-      document.body.dataset.state = 'title';
-      this.emitHud();
-      void unityAds.showBanner();
-    };
+    this.titleShowcaseState = 'idle';
+    this.titleShowcaseTimer = 0;
+    this.phase = 'title';
+    document.body.dataset.state = 'title';
+    this.emitHud();
+  }
 
-    if (!unityAds.isNative()) {
-      void unityAds.showInterstitial();
-      finalizeTitle();
-      return;
+  public revivePlayer(): void {
+    if (this.phase !== 'gameover' || this.outcome === 'escaped') return;
+    this.outcome = 'none';
+    this.day = Math.min(this.day, this.maxDays);
+    this.clearHintBeacon();
+    this.resetForDayStart();
+    this.audio.unlock();
+    this.audio.setPaused(false);
+    this.phase = 'playing';
+    document.body.dataset.state = 'playing';
+    this.showStatus('Revived! Extra life granted — escape the manor.', 6.0);
+    this.emitHud(0);
+  }
+
+  private clearHintBeacon(): void {
+    this.hintBeaconTimer = 0;
+    if (!this.hintBeacon) return;
+    this.scene.remove(this.hintBeacon);
+    this.hintBeacon.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        const mat = obj.material;
+        if (Array.isArray(mat)) {
+          mat.forEach((m) => m.dispose());
+        } else {
+          mat.dispose();
+        }
+      }
+    });
+    this.hintBeacon = null;
+  }
+
+  public grantHint(): string {
+    const priorityOrder: ItemType[] = [
+      ...(!this.startRoomUnlocked ? (['start_room_key'] as ItemType[]) : []),
+      'crowbar',
+      'fuse',
+      'master_key',
+      'ghost_teddy',
+      'rusty_key',
+      'bolt_cutters',
+      'spark_plug',
+      'gasoline_can',
+      'railway_lever',
+      'gun_cabinet_key',
+      'basement_secret_key',
+      'skeleton_key',
+    ];
+
+    let target: WorldItem | undefined;
+    for (const itemType of priorityOrder) {
+      if (this.heldItem === itemType) continue;
+      const found = this.worldItems.find((wi) => wi.item === itemType);
+      if (found) {
+        target = found;
+        break;
+      }
     }
 
-    this.adTransitionPending = true;
-    void unityAds.showInterstitial().finally(() => {
-      finalizeTitle();
+    if (!target) {
+      const fallback = 'Hint: All key items are in hand or used — head for an exit!';
+      this.showStatus(fallback, 10.0);
+      this.emitHud();
+      return fallback;
+    }
+
+    const roomId = getRoomAtPosition(target.pos.x, target.pos.y, target.pos.z);
+    const roomLabel = ROOM_LABELS[roomId] ?? 'the manor';
+    const itemLabel = ITEM_LABELS[target.item];
+    const hintText = target.containerId
+      ? `Hint: ${itemLabel} is hidden inside a container in ${roomLabel}.`
+      : `Hint: ${itemLabel} is located in ${roomLabel}.`;
+
+    this.clearHintBeacon();
+    const beacon = new THREE.Group();
+    const beamGeo = new THREE.CylinderGeometry(0.11, 0.24, 2.8, 12, 1, true);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffc864,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     });
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.y = 1.4;
+    beacon.add(beam);
+
+    const ringGeo = new THREE.TorusGeometry(0.38, 0.035, 8, 24);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffe09a,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.08;
+    beacon.add(ring);
+
+    beacon.position.set(target.pos.x, target.pos.y, target.pos.z);
+    this.scene.add(beacon);
+    this.hintBeacon = beacon;
+    this.hintBeaconTimer = 14.0;
+
+    this.showStatus(hintText, 12.0);
+    this.emitHud();
+    return hintText;
   }
 
   public setOfflineBlocked(offline: boolean): void {
@@ -2184,9 +2262,9 @@ export class HollowHouseEngine {
     return heardByMain;
   }
 
-  private showStatus(msg: string): void {
+  private showStatus(msg: string, duration = 3.6): void {
     this.statusMessage = msg;
-    this.statusTimer = 3.6;
+    this.statusTimer = duration;
   }
 
   private triggerVictory(route: EscapeRouteType): void {
@@ -2226,29 +2304,15 @@ export class HollowHouseEngine {
   }
 
   private finishEscapeCutscene(): void {
-    if (this.adTransitionPending) return;
     this.exitPointerLock();
     this.audio.stopAlertAudio();
     this.audio.setPaused(true);
+    this.clearHintBeacon();
 
-    const showVictory = () => {
-      this.adTransitionPending = false;
-      this.phase = 'gameover';
-      this.outcome = 'escaped';
-      document.body.dataset.state = 'gameover';
-      this.emitHud(0);
-    };
-
-    if (!unityAds.isNative()) {
-      void unityAds.showRewarded();
-      showVictory();
-      return;
-    }
-
-    this.adTransitionPending = true;
-    void unityAds.showRewarded().finally(() => {
-      showVictory();
-    });
+    this.phase = 'gameover';
+    this.outcome = 'escaped';
+    document.body.dataset.state = 'gameover';
+    this.emitHud(0);
   }
 
   private triggerCaughtOrExecution(source: 'main' | 'underground' = 'main'): void {
@@ -2989,6 +3053,14 @@ export class HollowHouseEngine {
         this.statusMessage = null;
       }
     }
+    if (this.hintBeaconTimer > 0 && this.hintBeacon) {
+      this.hintBeaconTimer -= dt;
+      const pulse = 0.72 + Math.sin(timeSec * 5.0) * 0.28;
+      this.hintBeacon.scale.set(pulse, 1, pulse);
+      if (this.hintBeaconTimer <= 0) {
+        this.clearHintBeacon();
+      }
+    }
     this.creakCooldown = Math.max(0, this.creakCooldown - dt);
     this.noiseLevel = Math.max(0, this.noiseLevel - dt * 0.65);
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
@@ -3594,7 +3666,6 @@ export class HollowHouseEngine {
   }
 
   private updateEscapeCutscene(dt: number): void {
-    if (this.adTransitionPending) return;
     this.escapeCutsceneTimer += dt;
     this.fpRig.root.visible = false;
     this.zombieRig.root.visible = true;
@@ -3643,7 +3714,6 @@ export class HollowHouseEngine {
   }
 
   private updateCaughtTransition(dt: number): void {
-    if (this.adTransitionPending) return;
     this.caughtTimer -= dt;
     this.fpRig.root.visible = false;
     this.trauma = Math.max(0.18, Math.min(1, this.caughtTimer * 0.55));
@@ -3697,29 +3767,15 @@ export class HollowHouseEngine {
         document.body.dataset.state = 'gameover';
         this.emitHud(1);
       } else {
-        const spawnNextDay = () => {
-          this.adTransitionPending = false;
-          this.day = next.nextDay;
-          this.resetForDayStart();
-          this.audio.setPaused(false);
-          this.phase = 'playing';
-          document.body.dataset.state = 'playing';
-          this.showStatus(
-            `Day ${this.day} — Wake up. Zombie spotted near ${ROOM_LABELS[this.currentZombieSpawnRoom]}.`
-          );
-          this.emitHud(0);
-        };
-
-        if (!unityAds.isNative()) {
-          void unityAds.showInterstitial();
-          spawnNextDay();
-          return;
-        }
-
-        this.adTransitionPending = true;
-        void unityAds.showInterstitial().finally(() => {
-          spawnNextDay();
-        });
+        this.day = next.nextDay;
+        this.resetForDayStart();
+        this.audio.setPaused(false);
+        this.phase = 'playing';
+        document.body.dataset.state = 'playing';
+        this.showStatus(
+          `Day ${this.day} — Wake up. Zombie spotted near ${ROOM_LABELS[this.currentZombieSpawnRoom]}.`
+        );
+        this.emitHud(0);
       }
     }
   }
@@ -4404,6 +4460,7 @@ export class HollowHouseEngine {
     window.removeEventListener('mouseup', this.onWindowMouseUp);
     this.resizeObserver?.disconnect();
 
+    this.clearHintBeacon();
     this.disposeTitleShowcaseLights();
     this.zombieRig.dispose();
     this.house.guardDog.dispose();

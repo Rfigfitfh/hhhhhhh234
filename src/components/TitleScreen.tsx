@@ -184,19 +184,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </div>
 
-      {/* Controls Hint & Dedicated Reserved Banner Safe-Area Slot */}
-      <div className="shrink-0 flex flex-col">
+      {/* Controls Hint with bottom safe-area padding for native bottom banner */}
+      <div className="shrink-0 flex flex-col pb-[max(56px,calc(50px+env(safe-area-inset-bottom)))]">
         <div
           data-testid="title-controls-hint"
           className="title-controls-footer text-xs text-[#a59987] tracking-wide border-t border-[#b8925a]/22 pt-2.5 pb-1.5"
         >
           {controlsHintText}
         </div>
-        <div
-          data-testid="banner-safe-slot"
-          className="banner-safe-slot"
-          aria-hidden="true"
-        />
       </div>
 
       {/* Settings Modal (automatic device input detection only) */}

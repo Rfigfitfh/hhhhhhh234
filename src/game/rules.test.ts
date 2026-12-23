@@ -2150,241 +2150,200 @@ test('proximity audio removes sawtooth buzzing drones, prevents groan/voice stac
   assert.ok(voiceBlock.includes('Math.min(0.18'), 'zombie voice gain must be capped <= 0.18');
 });
 
-test('Unity Ads config uses exact IDs, safe web no-ops, audio pause/restore on fullscreen ads, and idempotent Android setup script', async () => {
+test('Production Unity Ads bridge (src/services/unityAds.ts) uses exact live IDs, 60s interstitial cooldown, strict rewarded callback, and safe web no-ops', async () => {
   const {
     UNITY_GAME_ID_ANDROID,
+    UNITY_TEST_MODE,
     UNITY_BANNER_PLACEMENT,
     UNITY_INTERSTITIAL_PLACEMENT,
     UNITY_REWARDED_PLACEMENT,
-    UNITY_TEST_MODE,
-    UnityAdsController,
-  } = await import('./unityAds');
+    INTERSTITIAL_COOLDOWN_MS,
+    UnityAdsService,
+  } = await import('../services/unityAds');
 
   assert.equal(UNITY_GAME_ID_ANDROID, '800541801');
+  assert.equal(UNITY_TEST_MODE, false);
   assert.equal(UNITY_BANNER_PLACEMENT, 'BP_Banner_Android');
   assert.equal(UNITY_INTERSTITIAL_PLACEMENT, 'BP_Interstitial_Android');
   assert.equal(UNITY_REWARDED_PLACEMENT, 'BP_Rewarded_Android');
-  assert.equal(UNITY_TEST_MODE, false);
+  assert.equal(INTERSTITIAL_COOLDOWN_MS, 60_000);
 
-  // 1. Web preview (!isNativePlatform) safely no-ops without calling native plugin
+  // 1. Web preview safely no-ops without touching native plugin
   const webCalls: string[] = [];
-  const logs: string[] = [];
-  const webPlugin = {
-    async initialize() {
-      webCalls.push('initialize');
-      return { initialized: true };
-    },
-    async showBanner() {
-      webCalls.push('showBanner');
-    },
-    async hideBanner() {
-      webCalls.push('hideBanner');
-    },
-    async loadInterstitial() {
-      webCalls.push('loadInterstitial');
-      return { loaded: true };
-    },
-    async showInterstitial() {
-      webCalls.push('showInterstitial');
-      return { completed: true };
-    },
-    async loadRewarded() {
-      webCalls.push('loadRewarded');
-      return { loaded: true };
-    },
-    async showRewarded() {
-      webCalls.push('showRewarded');
-      return { completed: true, rewarded: true };
-    },
-  };
-  const webAds = new UnityAdsController({
-    plugin: webPlugin,
+  const webLogs: string[] = [];
+  let webCloseCalls = 0;
+  let webRewardCalls = 0;
+  const webService = new UnityAdsService({
     isNativePlatform: () => false,
-    logger: (msg) => logs.push(msg),
+    logger: (msg) => webLogs.push(msg),
+    plugin: () => ({
+      async initialize() {
+        webCalls.push('initialize');
+        return { initialized: true };
+      },
+      async showBanner() {
+        webCalls.push('showBanner');
+      },
+      async hideBanner() {
+        webCalls.push('hideBanner');
+      },
+      async showInterstitial() {
+        webCalls.push('showInterstitial');
+        return { completed: true };
+      },
+      async showRewarded() {
+        webCalls.push('showRewarded');
+        return { completed: true, rewarded: true };
+      },
+    }),
   });
-  assert.equal(await webAds.initialize(), false);
-  await webAds.showBanner();
-  await webAds.hideBanner();
-  assert.deepEqual(await webAds.showInterstitial(), { completed: false, skipped: true });
-  assert.deepEqual(await webAds.showRewarded(), { completed: false, skipped: true, rewarded: false });
-  assert.equal(webCalls.length, 0, 'Web preview must never invoke native UnityAds plugin');
-  assert.ok(logs.length >= 4, 'Web preview should log safe no-op messages');
 
-  // 2. Native flow: deduplicates banner calls, shares in-flight loads, logs native errors, pauses/restores audio, and tolerates offline failure
-  const events: string[] = [];
-  const nativeLogs: string[] = [];
-  let failNextRewarded = true;
-  let failNextInterstitialLoad = true;
-  let bannerNativeCalls = 0;
-  let interLoadCalls = 0;
-  const nativeAds = new UnityAdsController({
+  assert.equal(await webService.initUnityAds(), false);
+  await webService.showBanner();
+  await webService.hideBanner();
+  assert.equal(await webService.showInterstitial(), false);
+  assert.equal(
+    await webService.showRewarded({
+      onReward: () => {
+        webRewardCalls++;
+      },
+      onClose: () => {
+        webCloseCalls++;
+      },
+    }),
+    false
+  );
+  assert.equal(webCalls.length, 0);
+  assert.equal(webRewardCalls, 0);
+  assert.equal(webCloseCalls, 1);
+  assert.ok(webLogs.length >= 3);
+
+  // 2. Native flow: init once, deduplicate banner, enforce 60s interstitial cooldown, reward only on completion
+  let clockMs = 1_000;
+  let initCount = 0;
+  let bannerShowCount = 0;
+  let bannerHideCount = 0;
+  let interShowCount = 0;
+  let nextRewardResult: { completed?: boolean; skipped?: boolean; rewarded?: boolean; error?: string } = {
+    completed: false,
+    skipped: true,
+    rewarded: false,
+  };
+  const nativeCalls: string[] = [];
+
+  const nativeService = new UnityAdsService({
     isNativePlatform: () => true,
-    retryDelayMs: 0,
-    showWaitTimeoutMs: 500,
-    logger: (msg) => nativeLogs.push(msg),
-    plugin: {
+    now: () => clockMs,
+    logger: () => {},
+    plugin: () => ({
       async initialize(opts) {
-        events.push(`init:${opts.gameId}:${opts.testMode}`);
+        initCount++;
+        nativeCalls.push(`init:${opts.gameId}:${opts.testMode}`);
         return { initialized: true };
       },
       async showBanner(opts) {
-        bannerNativeCalls++;
-        events.push(`banner:show:${opts.placementId}`);
+        bannerShowCount++;
+        nativeCalls.push(`banner:show:${opts.placementId}:${opts.position}`);
       },
       async hideBanner() {
-        events.push('banner:hide');
+        bannerHideCount++;
+        nativeCalls.push('banner:hide');
       },
       async loadInterstitial(opts) {
-        interLoadCalls++;
-        events.push(`inter:load:${opts.placementId}`);
-        if (failNextInterstitialLoad) {
-          failNextInterstitialLoad = false;
-          return { loaded: false, errorCode: 'NO_FILL', error: 'No ad available' };
-        }
+        nativeCalls.push(`inter:load:${opts.placementId}`);
         return { loaded: true };
       },
       async showInterstitial(opts) {
-        events.push(`inter:show:${opts.placementId}`);
+        interShowCount++;
+        nativeCalls.push(`inter:show:${opts.placementId}`);
         return { completed: true };
       },
       async loadRewarded(opts) {
-        events.push(`reward:load:${opts.placementId}`);
+        nativeCalls.push(`reward:load:${opts.placementId}`);
         return { loaded: true };
       },
       async showRewarded(opts) {
-        events.push(`reward:show:${opts.placementId}`);
-        if (failNextRewarded) {
-          failNextRewarded = false;
-          throw new Error('offline');
-        }
-        return { completed: true, rewarded: true };
+        nativeCalls.push(`reward:show:${opts.placementId}`);
+        return nextRewardResult;
       },
-    },
+    }),
   });
 
-  // Simulate loading -> title calling showBanner concurrently and back-to-back
-  await Promise.all([nativeAds.showBanner(), nativeAds.showBanner()]);
-  await nativeAds.showBanner();
-  assert.equal(bannerNativeCalls, 1, 'Duplicate showBanner calls must not destroy/reload banner mid-flight');
-  assert.ok(events.includes('init:800541801:false'));
-  assert.ok(events.includes('banner:show:BP_Banner_Android'));
-  await nativeAds.hideBanner();
-  assert.ok(events.includes('banner:hide'));
-  await nativeAds.showBanner();
-  assert.equal(bannerNativeCalls, 2, 'showBanner after hideBanner must show banner again');
+  await Promise.all([nativeService.initUnityAds(), nativeService.initUnityAds()]);
+  await nativeService.initUnityAds();
+  assert.equal(initCount, 1);
+  assert.ok(nativeCalls.includes('init:800541801:false'));
 
-  let pausedCount = 0;
-  let restoredCount = 0;
-  const hooks = {
-    onBeforeFullscreenAd: () => {
-      pausedCount++;
-    },
-    onAfterFullscreenAd: () => {
-      restoredCount++;
-    },
-  };
+  await Promise.all([nativeService.showBanner(), nativeService.showBanner()]);
+  await nativeService.showBanner();
+  assert.equal(bannerShowCount, 1);
+  assert.ok(nativeCalls.includes('banner:show:BP_Banner_Android:bottom'));
 
-  const failedRes = await nativeAds.showRewarded(hooks);
-  assert.equal(failedRes.skipped, true, 'Offline/throwing rewarded ad must skip cleanly without blocking');
-  assert.equal(pausedCount, 1);
-  assert.equal(restoredCount, 1, 'Audio must restore even when rewarded ad rejects');
+  await nativeService.hideBanner();
+  assert.equal(bannerHideCount, 1);
+  await nativeService.showBanner();
+  assert.equal(bannerShowCount, 2);
 
-  // Verify failed load error code & message are logged instead of silently dropped
-  assert.ok(
-    nativeLogs.some((line) => line.includes('NO_FILL') && line.includes('No ad available')),
-    'Native load error code/message must be logged'
+  // Interstitial cooldown check (60s)
+  assert.equal(await nativeService.showInterstitial(), true);
+  assert.equal(interShowCount, 1);
+  clockMs += 30_000;
+  assert.equal(await nativeService.showInterstitial(), false);
+  assert.equal(interShowCount, 1);
+  clockMs += 30_000;
+  assert.equal(await nativeService.showInterstitial(), true);
+  assert.equal(interShowCount, 2);
+
+  // Rewarded ad grants reward ONLY when completed/rewarded and not skipped
+  let rewards = 0;
+  let closes = 0;
+  assert.equal(
+    await nativeService.showRewarded({
+      onReward: () => rewards++,
+      onClose: () => closes++,
+    }),
+    false
   );
+  assert.equal(rewards, 0);
+  assert.equal(closes, 1);
 
-  const prevInterLoads = interLoadCalls;
-  await Promise.all([nativeAds.loadInterstitial(), nativeAds.loadInterstitial()]);
-  assert.equal(interLoadCalls - prevInterLoads, 1, 'Concurrent loadInterstitial calls must share in-flight promise');
+  nextRewardResult = { completed: true, rewarded: true };
+  assert.equal(
+    await nativeService.showRewarded({
+      onReward: () => rewards++,
+      onClose: () => closes++,
+    }),
+    true
+  );
+  assert.equal(rewards, 1);
+  assert.equal(closes, 2);
 
-  const interRes = await nativeAds.showInterstitial(hooks);
-  assert.equal(interRes.completed, true);
-  assert.equal(pausedCount, 2);
-  assert.equal(restoredCount, 2);
+  // 3. Placement rules wired cleanly in App.tsx & GameModals.tsx with no legacy ads remaining
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes("from './services/unityAds'"));
+  assert.ok(appSrc.includes('initUnityAds()'));
+  assert.ok(appSrc.includes("hud.phase === 'title' || hud.phase === 'gameover'"));
+  assert.ok(appSrc.includes('1000'));
+  assert.ok(appSrc.includes('handleWatchAdForHint'));
+  assert.ok(appSrc.includes('handleWatchAdToRevive'));
+  assert.ok(!appSrc.includes('./game/unityAds'));
 
-  // 3. Capacitor setup script (scripts/setup-unity-ads.mjs) updates Gradle, writes UnityAdsPlugin.java, ProGuard, registers MainActivity idempotently
-  const setupModule = await import('../../scripts/setup-unity-ads.mjs');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unity-ads-setup-'));
-  try {
-    const appDir = path.join(tmpDir, 'android', 'app');
-    const mainJavaDir = path.join(appDir, 'src', 'main', 'java', 'com', 'example', 'manor');
-    fs.mkdirSync(mainJavaDir, { recursive: true });
-    const gradlePath = path.join(appDir, 'build.gradle');
-    const activityPath = path.join(mainJavaDir, 'MainActivity.java');
-    fs.writeFileSync(gradlePath, 'dependencies {\n    implementation "androidx.appcompat:appcompat:1.6.1"\n}\n');
-    fs.writeFileSync(
-      activityPath,
-      'package com.example.manor;\n\nimport com.getcapacitor.BridgeActivity;\n\npublic class MainActivity extends BridgeActivity {}\n'
-    );
+  const engineSrc = fs.readFileSync(path.join(process.cwd(), 'src/game/HollowHouseEngine.ts'), 'utf8');
+  assert.ok(!engineSrc.includes('unityAds'));
+  assert.ok(!engineSrc.includes('adTransitionPending'));
+  assert.ok(engineSrc.includes('public grantHint()'));
+  assert.ok(engineSrc.includes('public revivePlayer()'));
 
-    const firstRun = setupModule.setupUnityAds(tmpDir);
-    assert.equal(firstRun.gradleUpdated, true);
-    assert.equal(firstRun.activityUpdated, true);
-    assert.equal(firstRun.proguardUpdated, true);
-    assert.ok(fs.readFileSync(gradlePath, 'utf8').includes("implementation 'com.unity3d.ads:unity-ads:4.22.0'"));
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'src/game/unityAds.ts')), false);
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'scripts/setup-unity-ads.mjs')), false);
 
-    const proguardPath = path.join(appDir, 'proguard-rules.pro');
-    const proguardSrc = fs.readFileSync(proguardPath, 'utf8');
-    assert.ok(proguardSrc.includes('-keep class com.unity3d.services.** { *; }'));
-    assert.ok(proguardSrc.includes('-keep class com.unity3d.ads.** { *; }'));
-    assert.ok(proguardSrc.includes('-keep class com.sumitdal.undeadmanor.UnityAdsPlugin { *; }'));
-
-    const pluginSrc = fs.readFileSync(firstRun.pluginPath, 'utf8');
-    assert.ok(pluginSrc.includes('package com.sumitdal.undeadmanor;'));
-    assert.ok(pluginSrc.includes('@CapacitorPlugin(name = "UnityAds")'));
-    assert.ok(pluginSrc.includes('BannerView'));
-    assert.ok(pluginSrc.includes('UnityAds.initialize('));
-    assert.ok(pluginSrc.includes('UnityAds.load('));
-    assert.ok(pluginSrc.includes('UnityAds.show('));
-    assert.ok(pluginSrc.includes('android.R.id.content'));
-    assert.ok(pluginSrc.includes('bringToFront()'));
-    assert.ok(pluginSrc.includes('setTranslationZ(1000f)'));
-    assert.ok(pluginSrc.includes('handleOnResume()'));
-
-    const activitySrc = fs.readFileSync(activityPath, 'utf8');
-    assert.ok(activitySrc.includes('import com.sumitdal.undeadmanor.UnityAdsPlugin;'));
-    assert.ok(activitySrc.includes('registerPlugin(UnityAdsPlugin.class);'));
-
-    // Re-run must be idempotent
-    const secondRun = setupModule.setupUnityAds(tmpDir);
-    assert.equal(secondRun.gradleUpdated, false);
-    assert.equal(secondRun.activityUpdated, false);
-    assert.equal(secondRun.proguardUpdated, false);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  const modalsSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/GameModals.tsx'), 'utf8');
+  assert.ok(modalsSrc.includes('Watch Ad for Hint'));
+  assert.ok(modalsSrc.includes('Watch Ad to Revive / Extra Life'));
+  assert.ok(modalsSrc.includes('Next Day / Retry'));
 });
 
-test('AndroidManifest patching sets sensorLandscape + internet + AD_ID permissions idempotently, and OfflineOverlay wires live online/offline blocking', async () => {
-  const setupModule = await import('../../scripts/setup-unity-ads.mjs');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'manifest-patch-'));
-  try {
-    const manifestPath = path.join(tmpDir, 'AndroidManifest.xml');
-    fs.writeFileSync(
-      manifestPath,
-      `<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application android:label="Manor">\n        <activity\n            android:name=".MainActivity"\n            android:screenOrientation="portrait"\n            android:exported="true">\n        </activity>\n    </application>\n</manifest>\n`
-    );
-
-    assert.equal(setupModule.patchAndroidManifest(manifestPath), true);
-    const patched = fs.readFileSync(manifestPath, 'utf8');
-    assert.ok(patched.includes('android:screenOrientation="sensorLandscape"'));
-    assert.equal(patched.includes('android:screenOrientation="portrait"'), false);
-    assert.ok(patched.includes('<uses-permission android:name="android.permission.INTERNET" />'));
-    assert.ok(
-      patched.includes('<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />')
-    );
-    assert.ok(
-      patched.includes('<uses-permission android:name="com.google.android.gms.permission.AD_ID" />')
-    );
-
-    // Idempotent second run
-    assert.equal(setupModule.patchAndroidManifest(manifestPath), false);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-
+test('OfflineOverlay wires live online/offline blocking cleanly', () => {
   const appSrc = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
   assert.ok(appSrc.includes('navigator.onLine'));
   assert.ok(appSrc.includes("window.addEventListener('online'"));
@@ -2679,7 +2638,7 @@ test('Ghost Room loads public/models/ghoul.glb via relative BASE_URL, scales 1.8
 test('Top-right Pause & Volume controls sit at z-index 1000 with pointer-events auto and no ad-lifecycle audio interference', () => {
   const hudSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/GameHUD.tsx'), 'utf8');
   assert.ok(hudSrc.includes('data-testid="hud-top-right-controls"'));
-  assert.ok(hudSrc.includes("zIndex: 1000, pointerEvents: 'auto'"));
+  assert.ok(hudSrc.includes("zIndex: 1000, pointerEvents: 'auto', touchAction: 'manipulation'"));
   // Ensure top-right controls appear BEFORE the z-10 HUD stacking context wrapper
   const topRightIdx = hudSrc.indexOf('data-testid="hud-top-right-controls"');
   const z10Idx = hudSrc.indexOf('className="fixed inset-0 z-10 pointer-events-none"');

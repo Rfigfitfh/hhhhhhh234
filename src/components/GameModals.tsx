@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FastForward, Settings, X } from 'lucide-react';
+import { FastForward, HeartPulse, Lightbulb, Settings, X } from 'lucide-react';
 import { countClearedLocks, countTrainEscapeParts } from '../game/rules';
 import { DEFAULT_SETTINGS, GameSettings } from '../game/settings';
 import { EscapeRouteType, GameHudState } from '../game/types';
@@ -13,6 +13,8 @@ interface GameModalsProps {
   onResume: () => void;
   onRestart: () => void;
   onMainMenu: () => void;
+  onWatchAdForHint: () => void;
+  onWatchAdToRevive: () => void;
   onCloseBook: () => void;
   onCloseClueNote: () => void;
   onCloseKeypad: () => void;
@@ -57,6 +59,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onResume,
   onRestart,
   onMainMenu,
+  onWatchAdForHint,
+  onWatchAdToRevive,
   onCloseBook,
   onCloseClueNote,
   onCloseKeypad,
@@ -466,6 +470,15 @@ export const GameModals: React.FC<GameModalsProps> = ({
             </button>
             <button
               type="button"
+              data-testid="hint-ad-btn"
+              onClick={onWatchAdForHint}
+              className="horror-btn-secondary w-full flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium rounded-sm cursor-pointer"
+            >
+              <Lightbulb className="w-4 h-4 text-[#e0b868]" />
+              <span>Watch Ad for Hint</span>
+            </button>
+            <button
+              type="button"
               onClick={onRestart}
               className="horror-btn-secondary w-full py-2.5 px-4 text-sm font-medium rounded-sm cursor-pointer"
             >
@@ -489,8 +502,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
     const route = routeDescription(hud.escapeRoute);
 
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06080c]/88 p-4 pointer-events-auto">
-        <div className="w-full max-w-md bg-[#0d1118] border border-white/12 rounded-lg p-7 shadow-2xl">
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06080c]/88 p-4 pb-[max(60px,calc(54px+env(safe-area-inset-bottom)))] pointer-events-auto">
+        <div className="w-full max-w-md max-h-full overflow-y-auto bg-[#0d1118] border border-white/12 rounded-lg p-6 sm:p-7 shadow-2xl">
           <p className="text-[11px] tracking-[0.2em] uppercase text-[#c5a36c] mb-1.5">
             The 5th Day: Undead Manor
           </p>
@@ -506,13 +519,13 @@ export const GameModals: React.FC<GameModalsProps> = ({
           <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#f2ece3] mb-2">
             {escaped ? 'YOU ESCAPED' : 'YOU DIED — TRAPPED FOREVER'}
           </h2>
-          <p className="text-sm text-[#a69e93] mb-6">
+          <p className="text-sm text-[#a69e93] mb-5">
             {escaped
               ? route.subtitle
               : 'The zombie dragged you into the locked basement execution room on the final night.'}
           </p>
 
-          <div className="grid grid-cols-3 gap-3 mb-6 py-3.5 px-4 rounded-md bg-[#121721] border border-white/8">
+          <div className="grid grid-cols-3 gap-3 mb-5 py-3 px-4 rounded-md bg-[#121721] border border-white/8">
             <div>
               <div className="text-[11px] text-[#8c857b]">Days</div>
               <div className="text-lg font-semibold text-[#f2ece3] font-mono-num">
@@ -533,6 +546,18 @@ export const GameModals: React.FC<GameModalsProps> = ({
             </div>
           </div>
 
+          {!escaped && (
+            <button
+              type="button"
+              data-testid="revive-ad-btn"
+              onClick={onWatchAdToRevive}
+              className="horror-btn-secondary w-full flex items-center justify-center gap-2 py-2.5 px-4 mb-3 text-sm font-semibold rounded-md cursor-pointer"
+            >
+              <HeartPulse className="w-4 h-4 text-[#e0b868]" />
+              <span>Watch Ad to Revive / Extra Life</span>
+            </button>
+          )}
+
           <div className="flex flex-col sm:flex-row gap-3">
             <button
               type="button"
@@ -540,7 +565,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
               onClick={onRestart}
               className="flex-1 py-3 px-5 text-sm font-semibold text-[#f5efe6] bg-[#8f2622] hover:bg-[#a82e29] rounded-md transition-colors cursor-pointer"
             >
-              {escaped ? 'Play Again' : 'Restart'}
+              {escaped ? 'Play Again' : 'Next Day / Retry'}
             </button>
             <button
               type="button"

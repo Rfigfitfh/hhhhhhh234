@@ -45,13 +45,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       {/* Top-Right Utility Controls — isolated above all HUD/touch layers */}
       <div
         data-testid="hud-top-right-controls"
-        style={{ zIndex: 1000, pointerEvents: 'auto' }}
+        style={{ zIndex: 1000, pointerEvents: 'auto', touchAction: 'manipulation' }}
         className="fixed top-0 right-0 flex items-center gap-1.5 sm:gap-2 pt-[max(0.625rem,env(safe-area-inset-top))] pr-[max(0.625rem,env(safe-area-inset-right))] sm:pt-[max(1.25rem,env(safe-area-inset-top))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] shrink-0"
       >
         <button
           type="button"
           data-testid="hud-mute-btn"
           tabIndex={-1}
+          style={{ touchAction: 'manipulation' }}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -68,6 +69,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           type="button"
           data-testid="hud-pause-btn"
           tabIndex={-1}
+          style={{ touchAction: 'manipulation' }}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();

@@ -29,7 +29,13 @@ import {
   TouchLayoutConfig,
 } from './game/touchLayout';
 import { GameHudState } from './game/types';
-import { unityAds } from './game/unityAds';
+import {
+  hideBanner,
+  initUnityAds,
+  showBanner,
+  showInterstitial,
+  showRewarded,
+} from './services/unityAds';
 import { useMenuRemoteNavigation } from './hooks/useMenuRemoteNavigation';
 
 const INITIAL_HUD: GameHudState = {
@@ -204,16 +210,32 @@ export default function App() {
   }, [isOnline]);
 
   useEffect(() => {
-    void unityAds.initialize();
+    void initUnityAds();
   }, []);
 
   useEffect(() => {
-    if (isOnline && (hud.phase === 'loading' || hud.phase === 'title')) {
-      void unityAds.showBanner();
+    if (isOnline && (hud.phase === 'title' || hud.phase === 'gameover')) {
+      void showBanner();
     } else {
-      void unityAds.hideBanner();
+      void hideBanner();
     }
   }, [hud.phase, isOnline]);
+
+  useEffect(() => {
+    if (!isOnline || hud.phase !== 'gameover') return;
+    if (hud.outcome === 'escaped') {
+      void showInterstitial();
+      return;
+    }
+    if (hud.outcome === 'captured') {
+      const timer = window.setTimeout(() => {
+        void showInterstitial();
+      }, 1000);
+      return () => {
+        window.clearTimeout(timer);
+      };
+    }
+  }, [hud.phase, hud.outcome, isOnline]);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -277,6 +299,33 @@ export default function App() {
 
   const handleStart = useCallback(() => {
     engineRef.current?.startNewGame();
+  }, []);
+
+  const handleRestart = useCallback(() => {
+    if (hud.phase === 'gameover' && hud.outcome !== 'escaped') {
+      void showInterstitial().finally(() => {
+        engineRef.current?.startNewGame();
+      });
+      return;
+    }
+    engineRef.current?.startNewGame();
+  }, [hud.phase, hud.outcome]);
+
+  const handleWatchAdForHint = useCallback(() => {
+    void showRewarded({
+      onReward: () => {
+        engineRef.current?.grantHint();
+        engineRef.current?.resumeGame();
+      },
+    });
+  }, []);
+
+  const handleWatchAdToRevive = useCallback(() => {
+    void showRewarded({
+      onReward: () => {
+        engineRef.current?.revivePlayer();
+      },
+    });
   }, []);
 
   const handleSkipCutscene = useCallback(() => {
@@ -413,8 +462,10 @@ export default function App() {
         onChangeSettings={handleChangeSettings}
         onOpenCustomizeControls={() => setEditorOpen(true)}
         onResume={handleResume}
-        onRestart={handleStart}
+        onRestart={handleRestart}
         onMainMenu={handleMainMenu}
+        onWatchAdForHint={handleWatchAdForHint}
+        onWatchAdToRevive={handleWatchAdToRevive}
         onCloseBook={() => engineRef.current?.closeBookOfEscape()}
         onCloseClueNote={() => engineRef.current?.closeClueNote()}
         onCloseKeypad={() => engineRef.current?.closeKeypad()}
